@@ -2862,6 +2862,58 @@ describe('DOM', () => {
       expect(effectCount).toBe(2)
       expect(cleanupCount).toBe(1)
     })
+
+    it('deps comparison with NaN and signed zero using Object.is', async () => {
+      let effectCount = 0
+
+      const App = () => {
+        const [dep, setDep] = useState<unknown>(NaN)
+        const [, setDummy] = useState(0)
+        useEffect(() => {
+          effectCount++
+        }, [dep])
+        return (
+          <div>
+            <button id='re-render' onClick={() => setDummy((c) => c + 1)}>
+              re-render
+            </button>
+            <button id='set-neg-zero' onClick={() => setDep(-0)}>
+              set -0
+            </button>
+            <button id='set-pos-zero' onClick={() => setDep(+0)}>
+              set +0
+            </button>
+          </div>
+        )
+      }
+      render(<App />, root)
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(effectCount).toBe(1)
+
+      // Re-rendering with NaN should NOT trigger effect because Object.is(NaN, NaN) is true
+      root.querySelector<HTMLButtonElement>('#re-render')?.click()
+      await Promise.resolve()
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(effectCount).toBe(1)
+
+      // Changing from NaN to +0 should trigger effect
+      root.querySelector<HTMLButtonElement>('#set-pos-zero')?.click()
+      await Promise.resolve()
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(effectCount).toBe(2)
+
+      // Changing from +0 to -0 SHOULD trigger effect because Object.is(+0, -0) is false
+      root.querySelector<HTMLButtonElement>('#set-neg-zero')?.click()
+      await Promise.resolve()
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(effectCount).toBe(3)
+
+      // Setting -0 again should NOT trigger effect because Object.is(-0, -0) is true
+      root.querySelector<HTMLButtonElement>('#set-neg-zero')?.click()
+      await Promise.resolve()
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(effectCount).toBe(3)
+    })
   })
 
   describe('useLayoutEffect', () => {
@@ -3154,6 +3206,55 @@ describe('DOM', () => {
       expect(root.innerHTML).toBe('<div><p>2</p><button>+</button></div>')
       expect(callbackSet.size).toBe(1)
     })
+
+    it('deps comparison with NaN and signed zero using Object.is', async () => {
+      const callbacks: Function[] = []
+      const App = () => {
+        const [dep, setDep] = useState<unknown>(NaN)
+        const [, setDummy] = useState(0)
+        const cb = useCallback(() => dep, [dep])
+        callbacks.push(cb)
+        return (
+          <div>
+            <button id='re-render-cb' onClick={() => setDummy((c) => c + 1)}>
+              re-render
+            </button>
+            <button id='set-neg-zero-cb' onClick={() => setDep(-0)}>
+              set -0
+            </button>
+            <button id='set-pos-zero-cb' onClick={() => setDep(+0)}>
+              set +0
+            </button>
+          </div>
+        )
+      }
+      render(<App />, root)
+      expect(callbacks.length).toBe(1)
+
+      // Re-rendering with NaN should preserve callback
+      root.querySelector<HTMLButtonElement>('#re-render-cb')?.click()
+      await Promise.resolve()
+      expect(callbacks.length).toBe(2)
+      expect(callbacks[1]).toBe(callbacks[0])
+
+      // Changing from NaN to +0 should produce new callback
+      root.querySelector<HTMLButtonElement>('#set-pos-zero-cb')?.click()
+      await Promise.resolve()
+      expect(callbacks.length).toBe(3)
+      expect(callbacks[2]).not.toBe(callbacks[1])
+
+      // Changing from +0 to -0 should produce new callback
+      root.querySelector<HTMLButtonElement>('#set-neg-zero-cb')?.click()
+      await Promise.resolve()
+      expect(callbacks.length).toBe(4)
+      expect(callbacks[3]).not.toBe(callbacks[2])
+
+      // Re-rendering with -0 unchanged should preserve callback
+      root.querySelector<HTMLButtonElement>('#re-render-cb')?.click()
+      await Promise.resolve()
+      expect(callbacks.length).toBe(5)
+      expect(callbacks[4]).toBe(callbacks[3])
+    })
   })
 
   describe('useMemo', () => {
@@ -3194,6 +3295,54 @@ describe('DOM', () => {
         '<div><p>1</p><p>1</p><p>2</p><button>+</button><button>+</button></div>'
       )
       expect(factoryCalled).toBe(2)
+    })
+
+    it('deps comparison with NaN and signed zero using Object.is', async () => {
+      let factoryCalled = 0
+      const App = () => {
+        const [dep, setDep] = useState<unknown>(NaN)
+        const [, setDummy] = useState(0)
+        const memo = useMemo(() => {
+          factoryCalled++
+          return String(dep)
+        }, [dep])
+        return (
+          <div>
+            <p>{memo}</p>
+            <button id='re-render-memo' onClick={() => setDummy((c) => c + 1)}>
+              re-render
+            </button>
+            <button id='set-neg-zero-memo' onClick={() => setDep(-0)}>
+              set -0
+            </button>
+            <button id='set-pos-zero-memo' onClick={() => setDep(+0)}>
+              set +0
+            </button>
+          </div>
+        )
+      }
+      render(<App />, root)
+      expect(factoryCalled).toBe(1)
+
+      // Re-rendering with NaN should NOT re-compute
+      root.querySelector<HTMLButtonElement>('#re-render-memo')?.click()
+      await Promise.resolve()
+      expect(factoryCalled).toBe(1)
+
+      // Changing from NaN to +0 should re-compute
+      root.querySelector<HTMLButtonElement>('#set-pos-zero-memo')?.click()
+      await Promise.resolve()
+      expect(factoryCalled).toBe(2)
+
+      // Changing from +0 to -0 should re-compute because Object.is(+0, -0) is false
+      root.querySelector<HTMLButtonElement>('#set-neg-zero-memo')?.click()
+      await Promise.resolve()
+      expect(factoryCalled).toBe(3)
+
+      // Setting -0 again should NOT re-compute
+      root.querySelector<HTMLButtonElement>('#set-neg-zero-memo')?.click()
+      await Promise.resolve()
+      expect(factoryCalled).toBe(3)
     })
   })
 
